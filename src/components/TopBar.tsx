@@ -1,8 +1,3 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
 import React, { useState, useEffect } from 'react';
 import { Clock, ChefHat, Bell } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -27,10 +22,14 @@ export default function TopBar({ notifications, onMarkRead, onClear }: TopBarPro
 
   return (
     <header className="h-20 bg-[#0b0b0b] border-b border-white/10 px-8 flex items-center justify-between sticky top-0 z-50">
-      {/* Logo Section */}
+      {/* Logo Section with Actual Logo Image */}
       <div className="flex items-center gap-4">
-        <div className="w-10 h-10 bg-[#D72323] flex items-center justify-center rounded-lg shadow-lg">
-          <span className="text-xl font-extrabold tracking-tighter italic text-white">C</span>
+        <div className="w-10 h-10 rounded-lg overflow-hidden shadow-lg border border-white/10 bg-zinc-800">
+          <img 
+            src="/assets/logo.jpg"
+            alt="Choo Choo Tortas" 
+            className="w-full h-full object-cover"
+          />
         </div>
         <div>
           <h1 className="text-2xl font-black uppercase tracking-widest text-white leading-none">CHOO CHOO <span className="text-[#D72323]">TORTAS</span></h1>
@@ -113,6 +112,22 @@ export default function TopBar({ notifications, onMarkRead, onClear }: TopBarPro
           </AnimatePresence>
         </div>
       </div>
+
+      <style>{`
+        .custom-scrollbar::-webkit-scrollbar {
+          width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+          background: #27272a;
+          border-radius: 99px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+          background: #3f3f46;
+        }
+      `}</style>
     </header>
   );
 }

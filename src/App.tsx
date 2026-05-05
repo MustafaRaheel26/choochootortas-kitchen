@@ -3,21 +3,227 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useCallback, useRef } from 'react';
-import { PlusCircle, ShoppingBag, CheckCircle2 } from 'lucide-react';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
+import { CheckCircle2, Volume2, VolumeX } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import TopBar from './components/TopBar';
 import OrderColumn from './components/OrderColumn';
 import { Order, OrderStatus, Notification } from './types';
-import { INITIAL_ORDERS } from './constants';
+import { fetchActiveOrders, updateOrderStatus } from './services/api';
 
 export default function App() {
-  const [orders, setOrders] = useState<Order[]>(INITIAL_ORDERS);
+  const [orders, setOrders] = useState<Order[]>([]);
   const [newOrderId, setNewOrderId] = useState<string | null>(null);
   const [newOrderNotifications, setNewOrderNotifications] = useState<Order[]>([]);
   const [systemNotifications, setSystemNotifications] = useState<Notification[]>([]);
   const [toasts, setToasts] = useState<{id: string, message: string}[]>([]);
-  
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [audioContext, setAudioContext] = useState<AudioContext | null>(null);
+  const [isAudioInitialized, setIsAudioInitialized] = useState(false);
+
+  // Initialize Audio Context on first user interaction
+  const initAudio = useCallback(() => {
+    if (isAudioInitialized) return;
+    
+    try {
+      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+      const ctx = new AudioContextClass();
+      setAudioContext(ctx);
+      setIsAudioInitialized(true);
+      console.log('✅ Audio system ready');
+    } catch (err) {
+      console.warn('Web Audio API not supported:', err);
+    }
+  }, [isAudioInitialized]);
+
+  // Listen for first user click to initialize audio
+  useEffect(() => {
+    const handleFirstClick = () => {
+      initAudio();
+      document.removeEventListener('click', handleFirstClick);
+      document.removeEventListener('touchstart', handleFirstClick);
+    };
+    
+    document.addEventListener('click', handleFirstClick);
+    document.addEventListener('touchstart', handleFirstClick);
+    
+    return () => {
+      document.removeEventListener('click', handleFirstClick);
+      document.removeEventListener('touchstart', handleFirstClick);
+    };
+  }, [initAudio]);
+
+  // Play sound for NEW ORDER (3 loud beeps)
+  const playNewOrderSound = useCallback(() => {
+    if (!soundEnabled) return;
+    
+    if (audioContext && audioContext.state !== 'closed') {
+      try {
+        if (audioContext.state === 'suspended') {
+          audioContext.resume();
+        }
+        
+        const now = audioContext.currentTime;
+        
+        // First beep: 880Hz (A5)
+        const osc1 = audioContext.createOscillator();
+        const gain1 = audioContext.createGain();
+        osc1.connect(gain1);
+        gain1.connect(audioContext.destination);
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(880, now);
+        gain1.gain.setValueAtTime(0, now);
+        gain1.gain.linearRampToValueAtTime(0.4, now + 0.01);
+        gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+        osc1.start(now);
+        osc1.stop(now + 0.25);
+        
+        // Second beep: 1046.5Hz (C6)
+        setTimeout(() => {
+          if (audioContext.state === 'suspended') audioContext.resume();
+          const osc2 = audioContext.createOscillator();
+          const gain2 = audioContext.createGain();
+          osc2.connect(gain2);
+          gain2.connect(audioContext.destination);
+          osc2.type = 'sine';
+          osc2.frequency.setValueAtTime(1046.5, audioContext.currentTime);
+          gain2.gain.setValueAtTime(0, audioContext.currentTime);
+          gain2.gain.linearRampToValueAtTime(0.4, audioContext.currentTime + 0.01);
+          gain2.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.25);
+          osc2.start();
+          osc2.stop(audioContext.currentTime + 0.25);
+        }, 200);
+        
+        // Third beep: 1318.52Hz (E6)
+        setTimeout(() => {
+          if (audioContext.state === 'suspended') audioContext.resume();
+          const osc3 = audioContext.createOscillator();
+          const gain3 = audioContext.createGain();
+          osc3.connect(gain3);
+          gain3.connect(audioContext.destination);
+          osc3.type = 'sine';
+          osc3.frequency.setValueAtTime(1318.52, audioContext.currentTime);
+          gain3.gain.setValueAtTime(0, audioContext.currentTime);
+          gain3.gain.linearRampToValueAtTime(0.35, audioContext.currentTime + 0.01);
+          gain3.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.2);
+          osc3.start();
+          osc3.stop(audioContext.currentTime + 0.2);
+        }, 400);
+        
+      } catch (err) {
+        console.warn('New order sound failed:', err);
+      }
+    }
+  }, [audioContext, soundEnabled]);
+
+  // Play sound for STATUS CHANGE (1 soft beep - confirmation)
+  const playStatusChangeSound = useCallback(() => {
+    if (!soundEnabled) return;
+    
+    if (audioContext && audioContext.state !== 'closed') {
+      try {
+        if (audioContext.state === 'suspended') {
+          audioContext.resume();
+        }
+        
+        const now = audioContext.currentTime;
+        const oscillator = audioContext.createOscillator();
+        const gainNode = audioContext.createGain();
+        
+        oscillator.connect(gainNode);
+        gainNode.connect(audioContext.destination);
+        
+        oscillator.type = 'sine';
+        oscillator.frequency.setValueAtTime(640, now); // Lower pitch, softer
+        gainNode.gain.setValueAtTime(0, now);
+        gainNode.gain.linearRampToValueAtTime(0.25, now + 0.01);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+        
+        oscillator.start(now);
+        oscillator.stop(now + 0.2);
+        
+      } catch (err) {
+        console.warn('Status change sound failed:', err);
+      }
+    }
+  }, [audioContext, soundEnabled]);
+
+  // Play sound for ORDER COMPLETED (2 rising beeps - satisfying)
+  const playOrderCompletedSound = useCallback(() => {
+    if (!soundEnabled) return;
+    
+    if (audioContext && audioContext.state !== 'closed') {
+      try {
+        if (audioContext.state === 'suspended') {
+          audioContext.resume();
+        }
+        
+        const now = audioContext.currentTime;
+        
+        // First beep: 523.25Hz (C5)
+        const osc1 = audioContext.createOscillator();
+        const gain1 = audioContext.createGain();
+        osc1.connect(gain1);
+        gain1.connect(audioContext.destination);
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(523.25, now);
+        gain1.gain.setValueAtTime(0, now);
+        gain1.gain.linearRampToValueAtTime(0.3, now + 0.01);
+        gain1.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+        osc1.start(now);
+        osc1.stop(now + 0.2);
+        
+        // Second beep: 783.99Hz (G5) - higher
+        setTimeout(() => {
+          if (audioContext.state === 'suspended') audioContext.resume();
+          const osc2 = audioContext.createOscillator();
+          const gain2 = audioContext.createGain();
+          osc2.connect(gain2);
+          gain2.connect(audioContext.destination);
+          osc2.type = 'sine';
+          osc2.frequency.setValueAtTime(783.99, audioContext.currentTime);
+          gain2.gain.setValueAtTime(0, audioContext.currentTime);
+          gain2.gain.linearRampToValueAtTime(0.3, audioContext.currentTime + 0.01);
+          gain2.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.2);
+          osc2.start();
+          osc2.stop(audioContext.currentTime + 0.2);
+        }, 150);
+        
+      } catch (err) {
+        console.warn('Order completed sound failed:', err);
+      }
+    }
+  }, [audioContext, soundEnabled]);
+
+  // Fetch orders from backend
+  const loadOrders = useCallback(async () => {
+    try {
+      const activeOrders = await fetchActiveOrders();
+      setOrders(activeOrders);
+      setError(null);
+    } catch (err) {
+      console.error('Failed to load orders:', err);
+      setError('Failed to connect to server');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Initial load
+  useEffect(() => {
+    loadOrders();
+  }, [loadOrders]);
+
+  // Poll for new orders every 3 seconds
+  useEffect(() => {
+    const interval = setInterval(() => {
+      loadOrders();
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [loadOrders]);
+
   const addSystemNotification = useCallback((message: string, orderId: string = 'sys') => {
     const newNotif: Notification = {
       id: Math.random().toString(36).substr(2, 9),
@@ -34,28 +240,6 @@ export default function App() {
   };
 
   const clearNotifications = () => setSystemNotifications([]);
-  
-  // Beep sound function
-  const playBeep = useCallback(() => {
-    try {
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-      const oscillator = audioCtx.createOscillator();
-      const gainNode = audioCtx.createGain();
-
-      oscillator.connect(gainNode);
-      gainNode.connect(audioCtx.destination);
-
-      oscillator.type = 'sine';
-      oscillator.frequency.setValueAtTime(880, audioCtx.currentTime); // A5
-      gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
-      gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
-
-      oscillator.start();
-      oscillator.stop(audioCtx.currentTime + 0.1);
-    } catch (err) {
-      console.warn('Audio play failed:', err);
-    }
-  }, []);
 
   const addToast = (message: string) => {
     const id = Math.random().toString(36).substr(2, 9);
@@ -65,70 +249,98 @@ export default function App() {
     }, 3000);
   };
 
-  const handleStatusChange = (orderId: string, newStatus: OrderStatus) => {
-    if (newStatus === 'completed') {
-      const order = orders.find(o => o.id === orderId);
-      setOrders(prev => prev.filter(o => o.id !== orderId));
-      if (order) {
-        const orderNum = order.id.split('_')[1];
-        addToast(`Order #${orderNum} completed`);
+  const handleStatusChange = async (orderId: string, newStatus: OrderStatus) => {
+    try {
+      const oldStatus = orders.find(o => o.id === orderId)?.status;
+      
+      await updateOrderStatus(orderId, newStatus);
+      
+      if (newStatus === 'completed') {
+        const orderNum = orderId.split('_')[1];
+        addToast(`✅ Order #${orderNum} completed!`);
         addSystemNotification(`Order #${orderNum} has been completed.`, orderId);
+        setOrders(prev => prev.filter(o => o.id !== orderId));
+        // Play completion sound
+        playOrderCompletedSound();
+      } else {
+        const orderNum = orderId.split('_')[1];
+        const statusLabel = newStatus === 'preparing' ? 'PREPARING' : 'READY FOR PICKUP';
+        addSystemNotification(`Order #${orderNum} is now ${statusLabel}.`, orderId);
+        await loadOrders();
+        // Play status change sound (soft beep)
+        playStatusChangeSound();
+        addToast(`Order #${orderNum} moved to ${statusLabel}`);
       }
-    } else {
-      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
-      const orderNum = orderId.split('_')[1];
-      addSystemNotification(`Order #${orderNum} is now ${newStatus.toUpperCase()}.`, orderId);
+    } catch (err) {
+      console.error('Failed to update order status:', err);
+      addToast(`Failed to update order status`);
     }
   };
 
-  const simulateNewOrder = () => {
-    const nextIdNum = Math.floor(Math.random() * 9000) + 1000;
-    const nextId = `order_${nextIdNum}`;
-    
-    const menuItems = [
-      { name: 'Torta Beef', extras: ['Extra Cheese'], removed: [] },
-      { name: 'Quesadilla Grande', removed: ['Onions'], extras: ['Guacamole'] },
-      { name: 'Al Pastor Tacos', extras: ['Pineapple'], removed: ['Cilantro'] },
-      { name: 'Horchata', extras: ['Large'], removed: [] },
-      { name: 'Torta Milanesa', extras: ['Extra Mayo'], removed: ['Jalapeños'] },
-      { name: 'Carnitas Burrito', extras: ['Extra Salsa'], removed: ['Rice'] }
-    ];
-    
-    const randomItems = Array.from({ length: Math.floor(Math.random() * 2) + 1 }, () => {
-        const item = menuItems[Math.floor(Math.random() * menuItems.length)];
-        return {
-            name: item.name,
-            quantity: Math.floor(Math.random() * 3) + 1,
-            extras: Math.random() > 0.5 ? item.extras : undefined,
-            removed: Math.random() > 0.3 ? item.removed : undefined
-        };
-    });
-    
-    const newOrder: Order = {
-      id: nextId,
-      items: randomItems,
-      status: 'new',
-      orderType: Math.random() > 0.5 ? 'eat-in' : 'takeout',
-      createdAt: Date.now()
-    };
+  // Check for new orders and play sound
+  const previousOrderIds = useRef<string[]>([]);
 
-    // Show Notification Card
-    setNewOrderNotifications(prev => [...prev, newOrder]);
-    playBeep();
-    addSystemNotification(`Incoming NEW ORDER #${nextIdNum}`, nextId);
-
-    // After 4 seconds, remove notification and add to column
-    setTimeout(() => {
-      setNewOrderNotifications(prev => prev.filter(o => o.id !== nextId));
-      setOrders(prev => [newOrder, ...prev]);
-      setNewOrderId(nextId);
+  useEffect(() => {
+    const currentIds = orders.map(o => o.id);
+    const prevIds = previousOrderIds.current;
+    
+    // Find new orders
+    const newIds = currentIds.filter(id => !prevIds.includes(id));
+    
+    if (newIds.length > 0) {
+      const newOrders = orders.filter(o => newIds.includes(o.id));
+      setNewOrderNotifications(prev => [...newOrders, ...prev]);
       
-      // Remove card highlight after 5 seconds
+      // Play LOUD sound for new orders!
+      playNewOrderSound();
+      
+      newOrders.forEach(order => {
+        const orderNum = order.id.split('_')[1];
+        addSystemNotification(`🔔 INCOMING NEW ORDER #${orderNum}`, order.id);
+        addToast(`🔔 NEW ORDER #${orderNum} received!`);
+      });
+      
+      // Remove notification after 5 seconds
       setTimeout(() => {
-        setNewOrderId(null);
+        setNewOrderNotifications(prev => prev.filter(o => !newIds.includes(o.id)));
       }, 5000);
-    }, 4000);
+    }
+    
+    previousOrderIds.current = currentIds;
+  }, [orders, playNewOrderSound, addSystemNotification, addToast]);
+
+  // Toggle sound on/off
+  const toggleSound = () => {
+    setSoundEnabled(!soundEnabled);
+    addToast(soundEnabled ? '🔇 Sound disabled' : '🔔 Sound enabled');
   };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#0b0b0b] flex items-center justify-center">
+        <div className="text-center">
+          <div className="w-16 h-16 border-4 border-[#D72323] border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <p className="text-white/60">Connecting to kitchen server...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-[#0b0b0b] flex items-center justify-center">
+        <div className="text-center bg-[#1a1a1a] p-8 rounded-2xl border border-red-500/20">
+          <p className="text-red-500 mb-4">{error}</p>
+          <button 
+            onClick={() => { setLoading(true); loadOrders().finally(() => setLoading(false)); }}
+            className="px-6 py-3 bg-[#D72323] rounded-lg text-white font-bold cursor-pointer"
+          >
+            Retry Connection
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0b0b0b] text-white flex flex-col selection:bg-[#D72323] selection:text-white font-sans antialiased overflow-hidden">
@@ -137,6 +349,21 @@ export default function App() {
         onMarkRead={markNotificationAsRead}
         onClear={clearNotifications}
       />
+
+      {/* Sound Control Button */}
+      <div className="fixed bottom-8 right-8 z-50">
+        <button
+          onClick={toggleSound}
+          className="w-14 h-14 bg-[#1a1a1a] border border-[#D72323] rounded-full flex items-center justify-center shadow-2xl hover:bg-[#D72323] hover:scale-110 transition-all duration-200 cursor-pointer group"
+          title={soundEnabled ? 'Disable sound' : 'Enable sound'}
+        >
+          {soundEnabled ? (
+            <Volume2 className="w-6 h-6 text-[#D72323] group-hover:text-white transition-colors" />
+          ) : (
+            <VolumeX className="w-6 h-6 text-zinc-500 group-hover:text-white transition-colors" />
+          )}
+        </button>
+      </div>
 
       <main className="flex-1 p-6 grid grid-cols-1 md:grid-cols-3 gap-6 overflow-hidden">
         <OrderColumn 
@@ -160,16 +387,7 @@ export default function App() {
         />
       </main>
 
-      {/* Floating Simulate Button */}
-      <button 
-        onClick={simulateNewOrder}
-        className="fixed bottom-8 right-8 flex items-center gap-2 px-6 py-4 bg-zinc-800 hover:bg-zinc-700 text-white rounded-full font-bold shadow-2xl border border-zinc-700 transition-all active:scale-95 group z-40"
-      >
-        <PlusCircle className="w-5 h-5 text-[#D72323] group-hover:scale-110 transition-transform" />
-        SIMULATE ORDER
-      </button>
-
-      {/* New Order Notifications (Top-Middle Stacking) */}
+      {/* New Order Toast Notifications */}
       <div className="fixed top-24 left-1/2 -translate-x-1/2 flex flex-col gap-3 z-[100] pointer-events-none w-full max-w-md items-center">
         <AnimatePresence>
           {newOrderNotifications.map(order => (
@@ -182,10 +400,13 @@ export default function App() {
             >
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-3">
-                  <span className="bg-[#D72323] text-white text-xs font-black px-2 py-1 rounded uppercase tracking-tighter animate-pulse">NEW ORDER</span>
+                  <div className="w-3 h-3 bg-[#D72323] rounded-full animate-pulse" />
+                  <span className="bg-[#D72323] text-white text-xs font-black px-2 py-1 rounded uppercase tracking-tighter">NEW ORDER</span>
                   <span className="text-xl font-mono font-black text-white">#{order.id.split('_')[1]}</span>
                 </div>
-                <span className="text-xs font-mono text-zinc-500 uppercase font-bold tracking-widest">{order.orderType}</span>
+                <span className="text-xs font-mono text-zinc-500 uppercase font-bold tracking-widest">
+                  {order.orderType === 'eat-in' ? 'EAT IN' : 'TAKE OUT'}
+                </span>
               </div>
               <div className="space-y-2">
                 {order.items.map((item, i) => (
@@ -196,14 +417,16 @@ export default function App() {
                 ))}
               </div>
               <div className="mt-4 flex justify-center">
-                <div className="text-[10px] font-mono text-zinc-600 uppercase tracking-[0.4em]">Incoming to station</div>
+                <div className="text-[10px] font-mono text-zinc-600 uppercase tracking-[0.4em] animate-pulse">
+                  🔔 NEW ORDER ARRIVED 🔔
+                </div>
               </div>
             </motion.div>
           ))}
         </AnimatePresence>
       </div>
 
-      {/* Completion Toasts */}
+      {/* Toast Notifications for all events */}
       <div className="fixed bottom-8 left-8 flex flex-col gap-2 z-50">
         <AnimatePresence>
           {toasts.map(toast => (

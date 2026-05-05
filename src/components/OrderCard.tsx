@@ -14,8 +14,29 @@ interface OrderCardProps {
   isNew?: boolean;
 }
 
+// Helper function to safely calculate time difference
+const getTimeDiff = (createdAt: string): string => {
+  if (!createdAt) return '0m';
+  try {
+    const createdDate = new Date(createdAt);
+    if (isNaN(createdDate.getTime())) return '0m';
+    const diffMinutes = Math.floor((Date.now() - createdDate.getTime()) / 60000);
+    const minutes = Math.max(0, diffMinutes);
+    return `${minutes}m`;
+  } catch (error) {
+    return '0m';
+  }
+};
+
+// Extract order number from ID (e.g., "order_001" -> "001")
+const getOrderNumber = (orderId: string): string => {
+  const match = orderId.match(/order_(\d+)/);
+  return match ? match[1] : orderId.split('_')[1] || orderId;
+};
+
 export default function OrderCard({ order, onStatusChange, isNew }: OrderCardProps) {
-  const timeDiff = Math.floor((Date.now() - order.createdAt) / 60000); // mins ago
+  const timeDiff = getTimeDiff(order.createdAt);
+  const orderNumber = getOrderNumber(order.id);
 
   return (
     <motion.div
@@ -31,17 +52,21 @@ export default function OrderCard({ order, onStatusChange, isNew }: OrderCardPro
       {/* Header */}
       <div className="p-4 flex items-center justify-between border-b border-white/5 bg-zinc-900/20">
         <div className="flex flex-col">
-          <span className="text-lg font-mono font-bold tracking-tighter text-white">#ORD-{order.id.split('_')[1]}</span>
+          <span className="text-lg font-mono font-bold tracking-tighter text-white">
+            #ORD-{orderNumber}
+          </span>
           <div className="flex items-center gap-2 mt-0.5">
-            <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded ${order.orderType === 'eat-in' ? 'bg-white/10 text-white' : 'bg-orange-500/20 text-orange-400'}`}>
-              {order.orderType}
+            <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded ${
+              order.orderType === 'eat-in' ? 'bg-white/10 text-white' : 'bg-orange-500/20 text-orange-400'
+            }`}>
+              {order.orderType === 'eat-in' ? 'EAT IN' : 'TAKE OUT'}
             </span>
           </div>
         </div>
         <div className="flex flex-col items-end gap-1 font-mono text-[10px] text-zinc-500 font-bold uppercase tracking-widest text-right">
           <div className="flex items-center gap-1">
             <Clock className="w-3 h-3" />
-            {timeDiff}m
+            {timeDiff}
           </div>
           <span>{order.status === 'ready' ? 'READY' : ''}</span>
         </div>
@@ -78,7 +103,7 @@ export default function OrderCard({ order, onStatusChange, isNew }: OrderCardPro
         {order.status === 'new' && (
           <button
             onClick={() => onStatusChange(order.id, 'preparing')}
-            className="w-full py-2.5 rounded bg-[#D72323] hover:brightness-110 text-white text-[11px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2"
+            className="w-full py-2.5 rounded bg-[#D72323] hover:brightness-110 text-white text-[11px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
             Accept Order
@@ -88,7 +113,7 @@ export default function OrderCard({ order, onStatusChange, isNew }: OrderCardPro
         {order.status === 'preparing' && (
           <button
             onClick={() => onStatusChange(order.id, 'ready')}
-            className="w-full py-2.5 rounded bg-white text-black hover:bg-zinc-200 text-[11px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2"
+            className="w-full py-2.5 rounded bg-white text-black hover:bg-zinc-200 text-[11px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             <Check className="w-4 h-4" />
             Mark Ready
@@ -98,7 +123,7 @@ export default function OrderCard({ order, onStatusChange, isNew }: OrderCardPro
         {order.status === 'ready' && (
           <button
             onClick={() => onStatusChange(order.id, 'completed')}
-            className="w-full py-2.5 rounded bg-green-600 hover:bg-green-700 text-white text-[11px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2"
+            className="w-full py-2.5 rounded bg-green-600 hover:bg-green-700 text-white text-[11px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             <CheckCheck className="w-4 h-4" />
             Complete
